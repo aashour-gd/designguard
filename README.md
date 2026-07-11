@@ -35,7 +35,7 @@ Figma URL → fetch file → run rules → Claude analysis → QA report
 
 - Node.js 18+
 - A Figma Personal Access Token ([Figma → Settings → Security](https://www.figma.com/settings))
-- An Anthropic API Key ([console.anthropic.com](https://console.anthropic.com/settings/keys))
+- An OpenRouter API Key (free) ([openrouter.ai](https://openrouter.ai))
 
 ### Installation
 
@@ -50,7 +50,7 @@ Then open `.env` and add your two keys:
 
 ```
 FIGMA_TOKEN=your_figma_personal_access_token
-ANTHROPIC_API_KEY=your_anthropic_api_key
+OPENROUTER_API_KEY=your_openrouter_api_key
 ```
 
 ### Usage
@@ -69,7 +69,45 @@ The run prints its progress, drops a `qa-report.md` in the current directory, an
 
 ## Output Example
 
-_Coming soon — a real report screenshot from a first run._
+Running DesignGuard on a real Figma file (one frame of a live design system) produces a console summary:
+
+```
+==========================================
+  DesignGuard — QA Summary
+==========================================
+Total issues found: 136
+  🔴 High:   67
+  🟡 Medium: 63
+  🟢 Low:    0
+
+Top 3 most critical issues:
+  1. [HARDCODED_COLOR] path 1 1 — #FFFFFF
+  2. [HARDCODED_COLOR] sites that are tagged with — #000000
+  3. [HARDCODED_COLOR] of the tags below — #000000
+
+Report saved to: .../qa-report.md
+==========================================
+```
+
+...and a full `qa-report.md`:
+
+```markdown
+# DesignGuard QA Report
+**Total Issues Found:** 136
+
+## Overall Health
+The file contains systemic issues with hardcoded colors, un-named layers, and
+off-grid spacing that affect design consistency, along with critical button
+padding inconsistencies impacting usability.
+
+### 🔴 High Priority
+**Hardcoded Colors**
+_Why this matters: Inconsistent use of hardcoded colors breaks brand alignment
+and creates visual fragmentation across components._
+- `HARDCODED_COLOR` **path 1 1** — `#FFFFFF` — Fill uses a hardcoded color instead of a bound variable or style
+- `SPACING_OFF_GRID` **Left Icon** — `10px` — itemSpacing of 10px is off the grid
+...
+```
 
 ## Why AI and Not Just a Linter
 

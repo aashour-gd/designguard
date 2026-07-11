@@ -9,7 +9,7 @@
  * Usage:
  *   node index.js <figma-file-url>
  *
- * Requires FIGMA_TOKEN and ANTHROPIC_API_KEY in .env (see .env.example).
+ * Requires FIGMA_TOKEN and OPENROUTER_API_KEY in .env (see .env.example).
  */
 
 import 'dotenv/config';
@@ -28,13 +28,13 @@ async function main() {
   }
 
   const figmaToken = process.env.FIGMA_TOKEN;
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
   if (!figmaToken) {
     console.error('Error: FIGMA_TOKEN is not set. Copy .env.example to .env and add your token.');
     process.exit(1);
   }
-  if (!anthropicKey) {
-    console.error('Error: ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.');
+  if (!openRouterKey) {
+    console.error('Error: OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your key.');
     process.exit(1);
   }
 
@@ -59,7 +59,7 @@ async function main() {
 
     // --- 3. AI analysis on top of the rule output -------------------------
     console.log('→ Analyzing with AI...');
-    const analysis = await analyzeIssues(issues, anthropicKey);
+    const analysis = await analyzeIssues(issues, openRouterKey);
 
     // --- 4. Format the report and print the summary -----------------------
     console.log('→ Generating report...');

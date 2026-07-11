@@ -137,17 +137,48 @@ function topIssues(analysis, n = 3) {
   return flat.slice(0, n);
 }
 
+// Stable identity for an issue, used to dedupe across groups.
+function issueKey(iss) {
+  return `${iss.nodeId}|${iss.rule}|${iss.value}|${iss.message}`;
+}
+
+// The model should place each issue in exactly one group, but smaller models
+// sometimes repeat an issue across groups (which would inflate the priority
+// counts past the total). Sort groups by priority and keep each issue only in
+// the first (highest-priority) group it appears in; drop groups left empty.
+function normalizeGroups(analysis) {
+  const groups = Array.isArray(analysis.issueGroups) ? analysis.issueGroups : [];
+  const ordered = [...groups].sort(
+    (a, b) => PRIORITY_RANK[normalizePriority(a.priority)] - PRIORITY_RANK[normalizePriority(b.priority)],
+  );
+  const seen = new Set();
+  return ordered
+    .map((g) => ({
+      ...g,
+      issues: (Array.isArray(g.issues) ? g.issues : []).filter((iss) => {
+        const k = issueKey(iss);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }),
+    }))
+    .filter((g) => g.issues.length > 0);
+}
+
 // --- Public API -----------------------------------------------------------
 
 export function generateReport({ fileName, issues, analysis, outputPath = 'qa-report.md' }) {
-  const markdown = buildMarkdown({ fileName, issues, analysis });
+  // Dedupe issues across groups so counts stay consistent with the total.
+  const norm = { ...analysis, issueGroups: normalizeGroups(analysis) };
+
+  const markdown = buildMarkdown({ fileName, issues, analysis: norm });
   const reportPath = path.resolve(process.cwd(), outputPath);
   writeFileSync(reportPath, markdown, 'utf8');
 
   return {
     reportPath,
-    counts: computeCounts(analysis, issues.length),
-    top: topIssues(analysis, 3),
+    counts: computeCounts(norm, issues.length),
+    top: topIssues(norm, 3),
   };
 }
 

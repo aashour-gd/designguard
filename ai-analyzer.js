@@ -1,10 +1,11 @@
-// AI layer: sends rule-engine issues to Claude for grouping and prioritization.
+// AI layer: sends rule-engine issues to OpenRouter for grouping and prioritization.
 /**
  * DesignGuard — AI analysis layer
  *
- * Takes the flat issue array from rules-engine.js and asks Claude to turn it
- * into a prioritized, grouped analysis: patterns, visual-impact priority, a
- * "why this matters" line per group, and systemic-vs-one-off flags.
+ * Takes the flat issue array from rules-engine.js and asks an LLM (via
+ * OpenRouter, OpenAI-compatible) to turn it into a prioritized, grouped
+ * analysis: patterns, visual-impact priority, a "why this matters" line per
+ * group, and systemic-vs-one-off flags.
  *
  * Public API:
  *   analyzeIssues(issues, apiKey) -> Promise<Analysis>
@@ -16,14 +17,12 @@
  *     systemicFlags: string[]
  *   }
  *
- * Requires ANTHROPIC_API_KEY in .env (see .env.example).
+ * Requires OPENROUTER_API_KEY in .env (see .env.example).
  */
 
-import Anthropic from '@anthropic-ai/sdk';
-
-// User explicitly requested this model. Sonnet 4.6 doesn't support the
-// structured-outputs API, so we instruct JSON via the prompt and parse it here.
-const MODEL = 'claude-sonnet-4-6';
+// OpenRouter endpoint + a free model. No SDK needed — plain fetch, OpenAI-compatible.
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const MODEL = 'nvidia/nemotron-nano-9b-v2:free';
 
 const SYSTEM_PROMPT = `You are a senior design-systems QA analyst reviewing automated rule-engine
 findings from a Figma file.
@@ -72,13 +71,7 @@ function parseJsonResponse(text) {
   if (t.startsWith('```')) {
     t = t.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
   }
-  try {
-    return JSON.parse(t);
-  } catch (err) {
-    throw new Error(
-      `Claude did not return valid JSON: ${err.message}\n--- raw response ---\n${text.slice(0, 800)}`,
-    );
-  }
+  return JSON.parse(t);
 }
 
 /**
@@ -97,6 +90,58 @@ function resolveGroups(parsed, issues) {
   }));
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POST to OpenRouter and return the assistant's message content.
+ *
+ * Free models are routed across community providers that are frequently
+ * rate-limited (HTTP 429) or fail mid-request (a 5xx surfaced either as an HTTP
+ * status or, sometimes, inside the response body with finish_reason "error").
+ * We retry through those transient failures so a run re-routes to a working
+ * provider instead of giving up.
+ */
+async function callOpenRouter(apiKey, body, maxAttempts = 6) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const last = attempt === maxAttempts;
+    const res = await fetch(OPENROUTER_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://github.com/aashour-gd/designguard',
+        'X-Title': 'DesignGuard',
+      },
+      body: JSON.stringify(body),
+    });
+
+    // Transient HTTP failures — 429 (rate limit) and 5xx (provider error).
+    if ((res.status === 429 || res.status >= 500) && !last) {
+      const wait = Math.min(Number(res.headers.get('retry-after')) || 8, 20);
+      console.log(`  (provider ${res.status}; retrying in ${wait}s…)`);
+      await sleep(wait * 1000);
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`OpenRouter API ${res.status} ${res.statusText}\n${await res.text()}`);
+    }
+
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content;
+    // A provider can also fail *inside* a 200 body (null content + error block).
+    if (!content) {
+      const provErr = data.choices?.[0]?.error?.message || 'empty response';
+      if (!last) {
+        console.log(`  (provider issue: ${provErr.slice(0, 80)}; retrying…)`);
+        await sleep(4000);
+        continue;
+      }
+      throw new Error(`OpenRouter returned no content: ${provErr}`);
+    }
+    return content;
+  }
+}
+
 export async function analyzeIssues(issues, apiKey) {
   // No issues → no API call needed. Return a clean, well-formed analysis.
   if (!Array.isArray(issues) || issues.length === 0) {
@@ -107,15 +152,17 @@ export async function analyzeIssues(issues, apiKey) {
     };
   }
 
-  const client = new Anthropic({ apiKey });
-
-  const response = await client.messages.create({
+  const content = await callOpenRouter(apiKey, {
     model: MODEL,
-    max_tokens: 16000,
-    thinking: { type: 'adaptive' }, // lets the model reason about grouping/priority
-    output_config: { effort: 'medium' },
-    system: SYSTEM_PROMPT,
+    // Prefer fast providers so we avoid ones that time out on free routes.
+    provider: { sort: 'throughput' },
+    // Force syntactically valid JSON from the provider (prevents stray tokens).
+    response_format: { type: 'json_object' },
+    // Generous ceiling: reasoning models spend tokens thinking before the JSON,
+    // so a low cap truncates the output mid-object.
+    max_tokens: 12000,
     messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
       {
         role: 'user',
         content:
@@ -125,11 +172,15 @@ export async function analyzeIssues(issues, apiKey) {
     ],
   });
 
-  // With adaptive thinking the response has thinking + text blocks; JSON is text.
-  const textBlock = response.content.find((b) => b.type === 'text');
-  if (!textBlock) throw new Error('Claude returned no text block.');
-
-  const parsed = parseJsonResponse(textBlock.text);
+  // Guard against malformed JSON from the model.
+  let parsed;
+  try {
+    parsed = parseJsonResponse(content);
+  } catch (err) {
+    throw new Error(
+      `OpenRouter did not return valid JSON: ${err.message}\n--- raw response ---\n${content.slice(0, 800)}`,
+    );
+  }
 
   return {
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
