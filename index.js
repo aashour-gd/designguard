@@ -13,7 +13,7 @@
  */
 
 import 'dotenv/config';
-import { extractFileKey, fetchFigmaFile } from './figma-fetch.js';
+import { extractFileKey, extractNodeId, fetchFigmaFile } from './figma-fetch.js';
 import { runRules } from './rules-engine.js';
 import { analyzeIssues } from './ai-analyzer.js';
 import { generateReport, printConsoleSummary } from './report-formatter.js';
@@ -44,10 +44,14 @@ async function main() {
     process.exit(1);
   }
 
+  // Scope the scan to a specific frame/section when the URL targets one.
+  // This is also how large files (which exceed the whole-file limit) are handled.
+  const nodeId = extractNodeId(url);
+
   try {
     // --- 1. Fetch the Figma file ------------------------------------------
-    console.log('→ Fetching Figma file...');
-    const figmaJSON = await fetchFigmaFile(fileKey, figmaToken);
+    console.log(nodeId ? '→ Fetching Figma file (scoped to selected node)...' : '→ Fetching Figma file...');
+    const figmaJSON = await fetchFigmaFile(fileKey, figmaToken, nodeId);
 
     // --- 2. Run the deterministic rule engine -----------------------------
     console.log('→ Running design rules...');

@@ -25,9 +25,9 @@ const SEVERITY = {
   BUTTON_PADDING_INCONSISTENT: 'error',
 };
 
-// Rule 1 — spacing must sit on an 8px grid, with 4 allowed as a half-step.
-const GRID_BASE = 8;
-const HALF_STEP = 4;
+// Rule 1 — spacing must sit on a 4px grid (the 8px grid's half-step). Values
+// like 4/8/12/16/20/24 pass; only non-multiples of 4 (13, 18, ...) are flagged.
+const GRID_STEP = 4;
 // Auto-layout properties that represent padding / gap ("margin" isn't a real
 // Figma node property — spacing between siblings is itemSpacing).
 const SPACING_FIELDS = [
@@ -62,9 +62,8 @@ function colorToString(color, paintOpacity) {
 // Rule 1: does a spacing value violate the grid?
 function isOffGrid(v) {
   if (typeof v !== 'number' || v === 0) return false;
-  // Passes if divisible by 8, or exactly 4 (the allowed half-step).
-  // To allow every 4px half-step instead, change to: return v % HALF_STEP !== 0;
-  return !(v % GRID_BASE === 0 || v === HALF_STEP);
+  // Off-grid when not a multiple of 4 (allows 4/8/12/16/20/24/... half-steps).
+  return v % GRID_STEP !== 0;
 }
 
 // Is a solid paint bound to a Figma variable (i.e. NOT hardcoded)?

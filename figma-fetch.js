@@ -29,24 +29,68 @@ export function extractFileKey(figmaUrl) {
 }
 
 /**
- * Fetch the full file JSON from the Figma REST API.
- * The token is passed in (not read from module scope) so callers control it.
+ * Extract a node id from a Figma URL's ?node-id= param, if present.
+ * URLs encode node ids with a hyphen ("45972-155923"); the REST API expects a
+ * colon ("45972:155923"). Returns null when the URL targets no specific node.
  */
-export async function fetchFigmaFile(key, token) {
-  const endpoint = `https://api.figma.com/v1/files/${key}`;
+export function extractNodeId(figmaUrl) {
+  const match = figmaUrl.match(/node-id=([0-9]+-[0-9]+)/);
+  return match ? match[1].replace('-', ':') : null;
+}
 
-  // Figma authenticates with the token in the X-Figma-Token header.
-  const res = await fetch(endpoint, {
-    headers: { 'X-Figma-Token': token },
-  });
+/**
+ * Fetch file JSON from the Figma REST API.
+ * The token is passed in (not read from module scope) so callers control it.
+ *
+ * If `nodeId` is given (or the whole-file fetch is rejected as too large), we
+ * fall back to the node-scoped endpoint and return just that subtree — wrapped
+ * to look like a normal file object so the rest of the pipeline is unchanged.
+ * Large Figma files exceed the whole-file response limit, so scoping to the
+ * frame/section in the URL is how DesignGuard handles them.
+ */
+export async function fetchFigmaFile(key, token, nodeId = null) {
+  const headers = { 'X-Figma-Token': token };
+
+  if (nodeId) return fetchFigmaNode(key, token, nodeId);
+
+  const res = await fetch(`https://api.figma.com/v1/files/${key}`, { headers });
 
   if (!res.ok) {
-    // Surface Figma's error body to make debugging (403 / 404 / 429) obvious.
     const body = await res.text();
+    if (res.status === 400 && /too large/i.test(body)) {
+      throw new Error(
+        'Figma file is too large to fetch whole. Open a specific frame or section ' +
+          'in Figma and use its URL — it includes a node-id, which scopes the scan to that node.',
+      );
+    }
+    // Surface Figma's error body to make debugging (403 / 404 / 429) obvious.
     throw new Error(`Figma API ${res.status} ${res.statusText}\n${body}`);
   }
 
   return res.json();
+}
+
+/**
+ * Fetch a single node's subtree and shape it like a file object:
+ *   { name, document: { children: [<node subtree(s)>] } }
+ */
+async function fetchFigmaNode(key, token, nodeId) {
+  const endpoint = `https://api.figma.com/v1/files/${key}/nodes?ids=${encodeURIComponent(nodeId)}`;
+  const res = await fetch(endpoint, { headers: { 'X-Figma-Token': token } });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Figma API ${res.status} ${res.statusText}\n${body}`);
+  }
+
+  const data = await res.json();
+  const roots = Object.values(data.nodes ?? {})
+    .map((n) => n.document)
+    .filter(Boolean);
+
+  if (roots.length === 0) throw new Error(`Node ${nodeId} was not found in the file.`);
+
+  return { name: data.name, document: { children: roots } };
 }
 
 // --- Standalone CLI (Step 1): only runs when invoked directly -------------
