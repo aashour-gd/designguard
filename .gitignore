@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Secrets — never commit
+.env
+
+# Generated reports are local, not committed
+qa-report.md
+
+# Local tooling config
+.claude/

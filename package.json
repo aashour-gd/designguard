@@ -1,0 +1,32 @@
+{
+  "name": "designguard",
+  "version": "1.0.0",
+  "description": "AI-powered Design QA for Figma files",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "designguard": "index.js",
+    "designguard-fetch": "figma-fetch.js"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "fetch": "node figma-fetch.js"
+  },
+  "keywords": [
+    "figma",
+    "design-qa",
+    "design-systems",
+    "claude",
+    "ai",
+    "cli"
+  ],
+  "author": "Ahmed Ashour",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.72.0",
+    "dotenv": "^16.4.5"
+  }
+}
